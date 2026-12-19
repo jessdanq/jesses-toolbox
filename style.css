@@ -2887,3 +2887,27 @@ kbd { background: #ebeee6; border: 1px solid var(--border-strong); border-radius
     justify-content: flex-end;
   }
 }
+
+/* Stealth footer trigger — visually identical to static badge */
+.footer-logo-stealth {
+  font: inherit;
+  font-weight: 800;
+  background: var(--text-main);
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  border: 0;
+  box-shadow: none;
+  cursor: default;
+  line-height: 1.4;
+}
+.footer-logo-stealth:hover,
+.footer-logo-stealth:active,
+.footer-logo-stealth:focus {
+  background: var(--text-main);
+  box-shadow: none;
+  transform: none;
+  outline: none;
+  filter: none;
+}

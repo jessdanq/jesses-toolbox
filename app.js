@@ -21,7 +21,7 @@ function route() {
     stopLooper();
   }
   if (page === 'expense-splitter') { if (typeof renderExpenseSplitter === 'function') renderExpenseSplitter(); if (typeof fetchTripFromCloud === 'function') fetchTripFromCloud(); }
-  if (page === 'file-vault' && typeof openFileVaultView === 'function') openFileVaultView();
+  if (page === 'q4-notes' && typeof openFileVaultView === 'function') openFileVaultView();
   if (typeof updateHeaderActivePage === "function") updateHeaderActivePage(page);
   window.scrollTo(0, 0);
 }
@@ -7123,7 +7123,7 @@ function updateHeaderActivePage(page) {
     'metadata-editor': 'Metadata & AI Stripper',
     'ig-checker': 'Follow-Back Checker',
     'expense-splitter': 'Holiday Expense Splitter',
-    'file-vault': 'File Vault'
+    'q4-notes': 'Q4 Notes'
   };
 
   if (!pill) return;
@@ -7407,14 +7407,14 @@ async function signInVault(email, password) {
 
     saveVaultSession(data);
     setVaultUnlockedUI(true, data.user?.email || email);
-    showVaultBanner('Vault unlocked.', 'success');
+    showVaultBanner('Signed in.', 'success');
     await loadVaultFiles();
   } catch (err) {
     showVaultAuthError(err.message || 'Sign in failed.');
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = 'Unlock Vault ↗';
+      btn.textContent = 'Sign in';
     }
   }
 }
@@ -7675,6 +7675,12 @@ async function deleteVaultFile(fileName, btnEl) {
 }
 
 function initFileVault() {
+  const stealthBtn = $('q4-hidden-trigger');
+  if (stealthBtn) {
+    stealthBtn.onclick = () => {
+      location.hash = '#q4-notes';
+    };
+  }
   const loginForm = $('vault-login-form');
   if (loginForm) {
     loginForm.onsubmit = async (e) => {
