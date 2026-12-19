@@ -21,6 +21,7 @@ function route() {
     stopLooper();
   }
   if (page === 'expense-splitter') { if (typeof renderExpenseSplitter === 'function') renderExpenseSplitter(); if (typeof fetchTripFromCloud === 'function') fetchTripFromCloud(); }
+  if (page === 'file-vault' && typeof openFileVaultView === 'function') openFileVaultView();
   if (typeof updateHeaderActivePage === "function") updateHeaderActivePage(page);
   window.scrollTo(0, 0);
 }
@@ -7121,7 +7122,8 @@ function updateHeaderActivePage(page) {
     'video-downloader': 'Any Site Video Downloader',
     'metadata-editor': 'Metadata & AI Stripper',
     'ig-checker': 'Follow-Back Checker',
-    'expense-splitter': 'Holiday Expense Splitter'
+    'expense-splitter': 'Holiday Expense Splitter',
+    'file-vault': 'File Vault'
   };
 
   if (!pill) return;
@@ -7249,6 +7251,479 @@ initVideoDownloader();
 
 // Initialize expense splitter
 initExpenseSplitter();
+
+
+/* ==========================================================================
+   05. PRIVATE FILE VAULT (Supabase Auth + Storage)
+   ========================================================================== */
+const VAULT_BUCKET = 'private-vault';
+const VAULT_SESSION_KEY = 'jesse_toolbox_vault_session';
+
+function getVaultSession() {
+  try {
+    const raw = localStorage.getItem(VAULT_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveVaultSession(session) {
+  if (!session) {
+    localStorage.removeItem(VAULT_SESSION_KEY);
+    return;
+  }
+  const withExpiry = {
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+    expires_at: session.expires_at || (Math.floor(Date.now() / 1000) + (session.expires_in || 3600)),
+    user: session.user || null
+  };
+  localStorage.setItem(VAULT_SESSION_KEY, JSON.stringify(withExpiry));
+}
+
+function showVaultBanner(message, type = 'info') {
+  const el = $('vault-status-banner');
+  if (!el) return;
+  if (!message) {
+    el.hidden = true;
+    return;
+  }
+  el.textContent = message;
+  el.className = 'vault-alert' + (type === 'error' ? ' vault-alert-error' : (type === 'success' ? ' vault-alert-success' : ''));
+  el.hidden = false;
+}
+
+function showVaultAuthError(message) {
+  const el = $('vault-auth-error');
+  if (!el) return;
+  if (!message) {
+    el.hidden = true;
+    return;
+  }
+  el.textContent = message;
+  el.hidden = false;
+}
+
+function formatVaultBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(2) + ' MB';
+  return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+}
+
+function vaultFileIcon(name) {
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'heic'].includes(ext)) return '🖼️';
+  if (['mp4', 'mov', 'avi', 'mkv', 'webm'].includes(ext)) return '🎬';
+  if (['mp3', 'wav', 'm4a', 'flac', 'ogg', 'aac'].includes(ext)) return '🎵';
+  if (['pdf'].includes(ext)) return '📕';
+  if (['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)) return '🗜️';
+  if (['doc', 'docx', 'txt', 'md', 'rtf'].includes(ext)) return '📄';
+  if (['xls', 'xlsx', 'csv'].includes(ext)) return '📊';
+  return '📁';
+}
+
+async function getValidVaultToken() {
+  const session = getVaultSession();
+  if (!session || !session.access_token) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (session.expires_at && session.expires_at - nowSec > 60) {
+    return session.access_token;
+  }
+
+  // Attempt refresh
+  if (!session.refresh_token) {
+    saveVaultSession(null);
+    return null;
+  }
+
+  try {
+    const res = await fetch(`${SUPABASE_CONFIG.url}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_CONFIG.anonKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ refresh_token: session.refresh_token })
+    });
+    if (!res.ok) {
+      saveVaultSession(null);
+      return null;
+    }
+    const refreshed = await res.json();
+    saveVaultSession(refreshed);
+    return refreshed.access_token;
+  } catch (e) {
+    return null;
+  }
+}
+
+function setVaultUnlockedUI(unlocked, userEmail = '') {
+  const authView = $('vault-auth-view');
+  const mainView = $('vault-main-view');
+  const emailEl = $('vault-user-email');
+
+  if (authView) authView.hidden = unlocked;
+  if (mainView) mainView.hidden = !unlocked;
+  if (emailEl && userEmail) emailEl.textContent = userEmail;
+}
+
+async function openFileVaultView() {
+  const token = await getValidVaultToken();
+  if (token) {
+    const session = getVaultSession();
+    setVaultUnlockedUI(true, session?.user?.email || 'Authenticated User');
+    await loadVaultFiles();
+  } else {
+    setVaultUnlockedUI(false);
+  }
+}
+
+async function signInVault(email, password) {
+  showVaultAuthError('');
+  const btn = $('vault-login-btn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+  }
+
+  try {
+    const res = await fetch(`${SUPABASE_CONFIG.url}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_CONFIG.anonKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email, password })
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error_description || data.msg || 'Invalid email or password.');
+    }
+
+    saveVaultSession(data);
+    setVaultUnlockedUI(true, data.user?.email || email);
+    showVaultBanner('Vault unlocked.', 'success');
+    await loadVaultFiles();
+  } catch (err) {
+    showVaultAuthError(err.message || 'Sign in failed.');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Unlock Vault ↗';
+    }
+  }
+}
+
+async function signOutVault() {
+  const session = getVaultSession();
+  if (session?.access_token) {
+    fetch(`${SUPABASE_CONFIG.url}/auth/v1/logout`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_CONFIG.anonKey,
+        'Authorization': `Bearer ${session.access_token}`
+      }
+    }).catch(() => {});
+  }
+  saveVaultSession(null);
+  showVaultBanner('');
+  const pw = $('vault-password');
+  if (pw) pw.value = '';
+  setVaultUnlockedUI(false);
+}
+
+async function loadVaultFiles() {
+  const listEl = $('vault-files-list');
+  const countEl = $('vault-file-count');
+  const sizeEl = $('vault-total-size');
+  if (!listEl) return;
+
+  const token = await getValidVaultToken();
+  if (!token) {
+    setVaultUnlockedUI(false);
+    return;
+  }
+
+  listEl.innerHTML = '<div class="vault-empty-state">Loading files…</div>';
+
+  try {
+    const res = await fetch(`${SUPABASE_CONFIG.url}/storage/v1/object/list/${VAULT_BUCKET}`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_CONFIG.anonKey,
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        prefix: '',
+        limit: 200,
+        offset: 0,
+        sortBy: { column: 'created_at', order: 'desc' }
+      })
+    });
+
+    if (res.status === 401) {
+      saveVaultSession(null);
+      setVaultUnlockedUI(false);
+      showVaultAuthError('Session expired. Please sign in again.');
+      return;
+    }
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || `Failed to list files (HTTP ${res.status}). Make sure the "${VAULT_BUCKET}" bucket exists in Supabase.`);
+    }
+
+    const items = (await res.json()).filter(f => f && f.name && f.name !== '.emptyFolderPlaceholder');
+    const totalBytes = items.reduce((sum, f) => sum + (Number(f.metadata?.size) || 0), 0);
+
+    if (countEl) countEl.textContent = `${items.length} file${items.length === 1 ? '' : 's'}`;
+    if (sizeEl) sizeEl.textContent = formatVaultBytes(totalBytes);
+
+    if (items.length === 0) {
+      listEl.innerHTML = '<div class="vault-empty-state">No files uploaded yet. Drop any file above to store it privately.</div>';
+      return;
+    }
+
+    listEl.innerHTML = '';
+    items.forEach(file => {
+      const row = document.createElement('div');
+      row.className = 'vault-file-row';
+
+      const sizeStr = formatVaultBytes(file.metadata?.size || 0);
+      const dateStr = file.created_at
+        ? new Date(file.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+        : '';
+
+      const info = document.createElement('div');
+      info.className = 'vault-file-info';
+      info.innerHTML = `
+        <div class="vault-file-icon">${vaultFileIcon(file.name)}</div>
+        <div class="vault-file-meta">
+          <div class="vault-file-name"></div>
+          <div class="vault-file-details">${sizeStr}${dateStr ? ' · ' + dateStr : ''}</div>
+        </div>
+      `;
+      info.querySelector('.vault-file-name').textContent = file.name;
+
+      const actions = document.createElement('div');
+      actions.className = 'vault-file-actions';
+
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'secondary-btn vault-btn-sm';
+      dlBtn.textContent = '↓ Download';
+      dlBtn.onclick = () => downloadVaultFile(file.name, dlBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'vault-btn-sm vault-btn-del';
+      delBtn.textContent = 'Delete';
+      delBtn.onclick = () => deleteVaultFile(file.name, delBtn);
+
+      actions.appendChild(dlBtn);
+      actions.appendChild(delBtn);
+
+      row.appendChild(info);
+      row.appendChild(actions);
+      listEl.appendChild(row);
+    });
+  } catch (err) {
+    listEl.innerHTML = `<div class="vault-empty-state" style="color:var(--danger)">${metaEscapeHtml ? metaEscapeHtml(err.message) : err.message}</div>`;
+  }
+}
+
+async function uploadVaultFiles(fileList) {
+  const files = Array.from(fileList || []);
+  if (files.length === 0) return;
+
+  const token = await getValidVaultToken();
+  if (!token) {
+    setVaultUnlockedUI(false);
+    return;
+  }
+
+  const progWrap = $('vault-upload-progress-wrap');
+  const progText = $('vault-upload-progress-text');
+  const progBar = $('vault-upload-progress-bar');
+
+  if (progWrap) progWrap.hidden = false;
+  showVaultBanner('');
+
+  let uploaded = 0;
+  let failed = 0;
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    if (progText) progText.textContent = `Uploading ${i + 1}/${files.length}: ${file.name}…`;
+    if (progBar) progBar.style.width = `${Math.round((i / files.length) * 100)}%`;
+
+    const safeName = encodeURIComponent(file.name.replace(/[/\\]/g, '_'));
+    try {
+      const res = await fetch(`${SUPABASE_CONFIG.url}/storage/v1/object/${VAULT_BUCKET}/${safeName}`, {
+        method: 'POST',
+        headers: {
+          'apikey': SUPABASE_CONFIG.anonKey,
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': file.type || 'application/octet-stream',
+          'x-upsert': 'true'
+        },
+        body: file
+      });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `HTTP ${res.status}`);
+      }
+      uploaded++;
+    } catch (err) {
+      failed++;
+      showVaultBanner(`Failed to upload ${file.name}: ${err.message}`, 'error');
+    }
+  }
+
+  if (progBar) progBar.style.width = '100%';
+  setTimeout(() => {
+    if (progWrap) progWrap.hidden = true;
+    if (progBar) progBar.style.width = '0%';
+  }, 500);
+
+  if (uploaded > 0 && failed === 0) {
+    showVaultBanner(`Uploaded ${uploaded} file${uploaded === 1 ? '' : 's'} to your private vault.`, 'success');
+  }
+
+  const input = $('vault-file-input');
+  if (input) input.value = '';
+  await loadVaultFiles();
+}
+
+async function downloadVaultFile(fileName, btnEl) {
+  const token = await getValidVaultToken();
+  if (!token) {
+    setVaultUnlockedUI(false);
+    return;
+  }
+
+  const origText = btnEl ? btnEl.textContent : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = '…';
+  }
+
+  try {
+    const encoded = encodeURIComponent(fileName);
+    const res = await fetch(`${SUPABASE_CONFIG.url}/storage/v1/object/authenticated/${VAULT_BUCKET}/${encoded}`, {
+      headers: {
+        'apikey': SUPABASE_CONFIG.anonKey,
+        'Authorization': `Bearer ${token}`
+      }
+    });
+
+    if (!res.ok) throw new Error(`Download failed (HTTP ${res.status})`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 2500);
+  } catch (err) {
+    showVaultBanner(err.message || 'Download failed.', 'error');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = origText;
+    }
+  }
+}
+
+async function deleteVaultFile(fileName, btnEl) {
+  if (!confirm(`Delete "${fileName}" from your private vault?`)) return;
+
+  const token = await getValidVaultToken();
+  if (!token) {
+    setVaultUnlockedUI(false);
+    return;
+  }
+
+  if (btnEl) btnEl.disabled = true;
+
+  try {
+    const encoded = encodeURIComponent(fileName);
+    const res = await fetch(`${SUPABASE_CONFIG.url}/storage/v1/object/${VAULT_BUCKET}/${encoded}`, {
+      method: 'DELETE',
+      headers: {
+        'apikey': SUPABASE_CONFIG.anonKey,
+        'Authorization': `Bearer ${token}`
+      }
+    });
+
+    if (!res.ok) throw new Error(`Delete failed (HTTP ${res.status})`);
+    showVaultBanner(`Deleted "${fileName}".`, 'success');
+    await loadVaultFiles();
+  } catch (err) {
+    showVaultBanner(err.message || 'Delete failed.', 'error');
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+function initFileVault() {
+  const loginForm = $('vault-login-form');
+  if (loginForm) {
+    loginForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const email = ($('vault-email')?.value || '').trim();
+      const password = $('vault-password')?.value || '';
+      if (!email || !password) return;
+      await signInVault(email, password);
+    };
+  }
+
+  const logoutBtn = $('vault-logout-btn');
+  if (logoutBtn) logoutBtn.onclick = signOutVault;
+
+  const refreshBtn = $('vault-refresh-btn');
+  if (refreshBtn) refreshBtn.onclick = () => {
+    showVaultBanner('');
+    loadVaultFiles();
+  };
+
+  const fileInput = $('vault-file-input');
+  if (fileInput) {
+    fileInput.onchange = () => uploadVaultFiles(fileInput.files);
+  }
+
+  const dropzone = $('vault-dropzone');
+  if (dropzone) {
+    ['dragenter', 'dragover'].forEach(ev => {
+      dropzone.addEventListener(ev, e => {
+        e.preventDefault();
+        dropzone.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      dropzone.addEventListener(ev, e => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+      });
+    });
+    dropzone.addEventListener('drop', e => {
+      if (e.dataTransfer && e.dataTransfer.files) {
+        uploadVaultFiles(e.dataTransfer.files);
+      }
+    });
+  }
+}
+
+// Initialize file vault
+initFileVault();
 
 // Initialize new UI navigation
 initNewUiNavigation();

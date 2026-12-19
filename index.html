@@ -33,6 +33,7 @@
           <a href="#metadata-editor" class="switch-item"><span class="sw-icon">🛡️</span> Metadata & AI Stripper</a>
           <a href="#ig-checker" class="switch-item"><span class="sw-icon">👥</span> Follow-Back Checker</a>
           <a href="#expense-splitter" class="switch-item"><span class="sw-icon">🏖️</span> Holiday Expense Splitter</a>
+          <a href="#file-vault" class="switch-item"><span class="sw-icon">🔒</span> File Vault</a>
         </div>
       </div>
 
@@ -55,11 +56,12 @@
         <button type="button" id="tool-search-clear" class="search-clear-btn" hidden title="Clear search">✕</button>
       </div>
       <div class="category-filter-chips">
-        <button type="button" class="filter-chip active" data-category="all">🌟 All Tools <span class="chip-count">8</span></button>
+        <button type="button" class="filter-chip active" data-category="all">🌟 All Tools <span class="chip-count">9</span></button>
         <button type="button" class="filter-chip" data-category="audio">🎵 Audio <span class="chip-count">2</span></button>
         <button type="button" class="filter-chip" data-category="video">🎬 Video <span class="chip-count">3</span></button>
         <button type="button" class="filter-chip" data-category="privacy">🛡️ Privacy & Social <span class="chip-count">2</span></button>
         <button type="button" class="filter-chip" data-category="expenses">🏖️ Group Expenses <span class="chip-count">1</span></button>
+        <button type="button" class="filter-chip" data-category="vault">🔒 Private Vault <span class="chip-count">1</span></button>
       </div>
     </div>
   </div>
@@ -213,6 +215,25 @@
         <div class="tool-badges">
           <span class="badge-tag">Supabase Synced</span>
           <span class="badge-tag">Live Forex</span>
+        </div>
+        <span class="open-link">Open Tool →</span>
+      </div>
+    </a>
+
+    <!-- Tool 09: File Vault -->
+    <a class="tool-card" href="#file-vault" data-category="vault" data-keywords="file vault upload storage private password protected files download delete supabase cloud backup secure">
+      <div class="tool-card-header">
+        <div class="tool-icon-box ic-slate">🔒</div>
+        <span class="tool-cat-pill">PRIVATE VAULT</span>
+      </div>
+      <div class="tool-card-body">
+        <h3 class="tool-card-title">File Vault</h3>
+        <p class="tool-card-desc">Password-protected cloud storage to upload, download, and manage any of your personal files across devices.</p>
+      </div>
+      <div class="tool-card-footer">
+        <div class="tool-badges">
+          <span class="badge-tag">Password Locked</span>
+          <span class="badge-tag">Cloud Synced</span>
         </div>
         <span class="open-link">Open Tool →</span>
       </div>
@@ -760,6 +781,86 @@
 </div>
 
 <p class="fine">All expenses, balances, and calculations are computed and saved 100% on-device inside your browser. No financial data is sent to any external server.</p>
+</section>
+
+
+<section id="file-vault" hidden>
+  <a href="#home" class="back">← All tools</a>
+  <div class="eyebrow">05 / PRIVATE STORAGE</div>
+  <h1 class="tool-title">Your private <em>file vault.</em></h1>
+  <p class="intro">Upload, store, and download any file securely across devices. Protected by server-side Supabase authentication.</p>
+
+  <!-- Locked / Login View -->
+  <div id="vault-auth-view" class="vault-auth-wrap">
+    <div class="vault-auth-card">
+      <div class="vault-lock-icon">🔒</div>
+      <h2>Vault Locked</h2>
+      <p class="vault-auth-sub">Sign in with your Supabase account to access your private files.</p>
+
+      <div id="vault-auth-error" class="vault-alert vault-alert-error" hidden></div>
+
+      <form id="vault-login-form" class="vault-login-form">
+        <div class="vault-field">
+          <label for="vault-email">Email</label>
+          <input type="email" id="vault-email" placeholder="you@example.com" autocomplete="username" required>
+        </div>
+        <div class="vault-field">
+          <label for="vault-password">Password</label>
+          <input type="password" id="vault-password" placeholder="Enter your password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" id="vault-login-btn" class="vault-submit-btn">Unlock Vault ↗</button>
+      </form>
+      <p class="vault-auth-note">Only your authorized account can view, upload, or delete files in this bucket.</p>
+    </div>
+  </div>
+
+  <!-- Unlocked Vault View -->
+  <div id="vault-main-view" class="vault-main-wrap" hidden>
+    <div class="vault-toolbar">
+      <div class="vault-session-info">
+        <span class="vault-status-dot"></span>
+        <span>Signed in as <strong id="vault-user-email">—</strong></span>
+        <span class="vault-count-pill" id="vault-file-count">0 files</span>
+      </div>
+      <div class="vault-toolbar-actions">
+        <button type="button" id="vault-refresh-btn" class="secondary-btn">🔄 Refresh</button>
+        <button type="button" id="vault-logout-btn" class="vault-lock-btn">🔒 Lock / Sign out</button>
+      </div>
+    </div>
+
+    <div id="vault-status-banner" class="vault-alert" hidden></div>
+
+    <!-- Drag & Drop Upload Zone -->
+    <div class="local-dropzone vault-dropzone" id="vault-dropzone">
+      <input type="file" id="vault-file-input" multiple class="sr">
+      <div class="drop-content">
+        <span class="drop-icon">☁️</span>
+        <div>
+          <div class="drop-title">Drop files here to upload, or <label for="vault-file-input" class="drop-browse-btn">choose files</label></div>
+          <div class="drop-hint">Any file type supported • Synced privately to Supabase Storage (bucket: <code>private-vault</code>)</div>
+        </div>
+      </div>
+      <div id="vault-upload-progress-wrap" class="vault-progress-wrap" hidden>
+        <div class="vault-progress-text" id="vault-upload-progress-text">Uploading…</div>
+        <div class="ab-progress-bar-wrap">
+          <div id="vault-upload-progress-bar" class="ab-progress-bar-fill" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Flat File List -->
+    <div class="vault-list-card">
+      <div class="vault-list-header">
+        <span>STORED FILES</span>
+        <span id="vault-total-size">0 B</span>
+      </div>
+      <div id="vault-files-list" class="vault-files-list">
+        <div class="vault-empty-state">Loading files…</div>
+      </div>
+    </div>
+  </div>
+
+  <p class="fine">Files are stored in a private Supabase Storage bucket secured by Row-Level Security (RLS). Unauthenticated requests are blocked on the server.</p>
 </section>
 
 </main><footer class="app-footer">
